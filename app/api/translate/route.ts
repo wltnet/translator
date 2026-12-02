@@ -1,7 +1,17 @@
-import { MAX_FILE_MB } from "@/lib/config";
+import { LANGUAGES, MAX_FILE_MB } from "@/lib/config";
+import { translatePdf } from "@/lib/gemini";
+import { isCorrectPassword } from "@/lib/password";
 
 // Runs only on the server. Handles POST requests to /api/translate.
 export async function POST(request: Request) {
+  // Check this first, before reading the upload.
+  if (!isCorrectPassword(request.headers.get("x-app-password"))) {
+    return Response.json(
+      { error: "Wrong password. Check it and try again." },
+      { status: 401 },
+    );
+  }
+
   const form = await request.formData();
   const file = form.get("file");
   const languages = form.getAll("languages");
@@ -26,5 +36,18 @@ export async function POST(request: Request) {
     );
   }
 
-  return Response.json({ name: file.name, size: file.size, languages });
+    // For now, translate into the first chosen language only.
+  const language = LANGUAGES.find(({ code }) => code === languages[0]);
+  if (!language) {
+    return Response.json({ error: "Choose a language from the list." }, { status: 400 });
+  }
+
+  try {
+    const markdown = await translatePdf(file, language.name);
+    return Response.json({ language: language.code, markdown });
+  } catch (error) {
+    // Details go to the server terminal, not to the user.
+    console.error("Translation failed:", error instanceof Error ? error.message : "unknown error");
+    return Response.json({ error: "Translation failed. Try again later." }, { status: 502 });
+  }
 }

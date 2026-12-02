@@ -1,6 +1,6 @@
 "use client"; // This component reacts to clicks, so it must also run in the browser.
 
-import { useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type SubmitEvent } from "react";
 import { LANGUAGES, MAX_FILE_MB } from "@/lib/config";
 
 // Returns an error message, or undefined if the file is fine.
@@ -19,11 +19,15 @@ export default function UploadForm() {
   const [selected, setSelected] = useState<string[]>([]);
   const [fileError, setFileError] = useState<string>();
   const [languageError, setLanguageError] = useState<string>();
+  const [passwordError, setPasswordError] = useState<string>();
   const [status, setStatus] = useState("");
+  const [isSending, setIsSending] = useState(false);
+  const [result, setResult] = useState<{ language: string; markdown: string }>();
 
   // Refs give us the real HTML elements, to read the file and to move focus.
   const fileInput = useRef<HTMLInputElement>(null);
   const firstCheckbox = useRef<HTMLInputElement>(null);
+  const passwordInput = useRef<HTMLInputElement>(null);
 
   function toggleLanguage(code: string, checked: boolean) {
     setSelected((old) =>
@@ -33,8 +37,9 @@ export default function UploadForm() {
     setStatus("");
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault(); // Stop the browser from reloading the page.
+    if (isSending) return; // Ignore a second click while waiting.
 
     const file = fileInput.current?.files?.[0];
     const newFileError = checkFile(file);
@@ -43,19 +48,46 @@ export default function UploadForm() {
 
     setFileError(newFileError);
     setLanguageError(newLanguageError);
+
+    const password = passwordInput.current?.value ?? "";
+    const newPasswordError = password ? undefined : "Enter the password.";
+    setPasswordError(newPasswordError);
     setStatus("");
 
     // Move focus to the first problem, so keyboard and screen reader users find it.
     if (newFileError) return fileInput.current?.focus();
     if (newLanguageError) return firstCheckbox.current?.focus();
+    if (newPasswordError) return passwordInput.current?.focus();
 
-    // TODO: send the file to the server. For now, only show what was chosen.
-    const names = LANGUAGES.filter(({ code }) => selected.includes(code))
-      .map(({ name }) => name)
-      .join(", ");
-    setStatus(
-      `Form OK: ${file?.name} into ${names}. Nothing was uploaded, because translation is not built yet.`,
-    );
+      // Collects every input that has a `name`: here, "file" and "languages".
+    const body = new FormData(event.currentTarget);
+
+    setIsSending(true);
+    setResult(undefined);
+    setStatus("Translating. This can take a minute.");
+
+    try {
+      const response = await fetch("/api/translate", {
+        method: "POST",
+        headers: { "x-app-password": encodeURIComponent(password) },
+        body,
+      });
+      const data = await response.json();
+      if (response.ok) {
+        setResult(data);
+        setStatus("Translation finished.");
+      } else if (response.status === 401) {
+        setStatus("");
+        setPasswordError(data.error);
+        passwordInput.current?.focus();
+      } else {
+        setStatus(`Error: ${data.error}`);
+      }
+    } catch {
+      setStatus("Error: Could not get a reply from the server. Try again.");
+    } finally {
+      setIsSending(false); // Runs after success and after failure.
+    }
   }
 
   return (
@@ -127,12 +159,43 @@ export default function UploadForm() {
         )}
       </fieldset>
 
+      <div className="field">
+        <label htmlFor="password" className="field-title">
+          Password
+        </label>
+        <input
+          ref={passwordInput}
+          id="password"
+          type="password"
+          autoComplete="current-password"
+          required
+          aria-describedby={passwordError ? "password-error" : undefined}
+          aria-invalid={Boolean(passwordError)}
+          onChange={() => {
+            setPasswordError(undefined);
+            setStatus("");
+          }}
+        />
+        {passwordError && (
+          <p id="password-error" className="error">
+            Error: {passwordError}
+          </p>
+        )}
+      </div>
+
       <button type="submit">Upload and translate</button>
 
       {/* Always on the page, so screen readers announce it when the text changes. */}
       <p role="status" className="status">
         {status}
       </p>
+      
+      {result && (
+        <div lang={result.language} style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+          {result.markdown}
+        </div>
+      )}
+
     </form>
   );
 }
