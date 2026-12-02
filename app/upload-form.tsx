@@ -22,7 +22,7 @@ export default function UploadForm() {
   const [passwordError, setPasswordError] = useState<string>();
   const [status, setStatus] = useState("");
   const [isSending, setIsSending] = useState(false);
-  const [result, setResult] = useState<{ language: string; markdown: string }>();
+  const [results, setResults] = useState<{ language: string; markdown: string }[]>([]);
 
   // Refs give us the real HTML elements, to read the file and to move focus.
   const fileInput = useRef<HTMLInputElement>(null);
@@ -59,35 +59,48 @@ export default function UploadForm() {
     if (newLanguageError) return firstCheckbox.current?.focus();
     if (newPasswordError) return passwordInput.current?.focus();
 
-      // Collects every input that has a `name`: here, "file" and "languages".
+    // Collects every input that has a `name`: here, "file" and "languages".
     const body = new FormData(event.currentTarget);
 
-    setIsSending(true);
-    setResult(undefined);
-    setStatus("Translating. This can take a minute.");
+    const chosen = LANGUAGES.filter(({ code }) => selected.includes(code));
+    const failed: string[] = [];
 
-    try {
-      const response = await fetch("/api/translate", {
-        method: "POST",
-        headers: { "x-app-password": encodeURIComponent(password) },
-        body,
-      });
-      const data = await response.json();
-      if (response.ok) {
-        setResult(data);
-        setStatus("Translation finished.");
-      } else if (response.status === 401) {
-        setStatus("");
-        setPasswordError(data.error);
-        passwordInput.current?.focus();
-      } else {
-        setStatus(`Error: ${data.error}`);
+    setIsSending(true);
+    setResults([]);
+
+    // One request per language, one at a time, so a failure only affects that language.
+    for (const [index, { code, name }] of chosen.entries()) {
+      setStatus(
+        `Translating into ${name} (${index + 1} of ${chosen.length}). This can take a minute.`,
+      );
+      body.set("languages", code); // Replace all ticked languages with just this one.
+
+      try {
+        const response = await fetch("/api/translate", {
+          method: "POST",
+          headers: { "x-app-password": encodeURIComponent(password) },
+          body,
+        });
+        const data = await response.json();
+
+        if (response.status === 401) {
+          // A wrong password fails for every language, so stop here.
+          setStatus("");
+          setPasswordError(data.error);
+          passwordInput.current?.focus();
+          setIsSending(false);
+          return;
+        }
+
+        if (response.ok) setResults((old) => [...old, data]);
+        else failed.push(`${name}: ${data.error}`);
+      } catch {
+        failed.push(`${name}: Could not get a reply from the server. Try again.`);
       }
-    } catch {
-      setStatus("Error: Could not get a reply from the server. Try again.");
-    } finally {
-      setIsSending(false); // Runs after success and after failure.
     }
+
+    setIsSending(false);
+    setStatus(failed.length ? `Error: ${failed.join(" ")}` : "All translations finished.");
   }
 
   return (
@@ -189,13 +202,15 @@ export default function UploadForm() {
       <p role="status" className="status">
         {status}
       </p>
-      
-      {result && (
-        <div lang={result.language} style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
-          {result.markdown}
-        </div>
-      )}
 
+      {results.map(({ language, markdown }) => (
+        <section key={language}>
+          <h2>{LANGUAGES.find(({ code }) => code === language)?.name}</h2>
+          <div lang={language} style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+            {markdown}
+          </div>
+        </section>
+      ))}
     </form>
   );
 }
