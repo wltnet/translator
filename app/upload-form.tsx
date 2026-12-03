@@ -1,7 +1,7 @@
 "use client"; // This component reacts to clicks, so it must also run in the browser.
 
 import { useRef, useState, type SubmitEvent } from "react";
-import { LANGUAGES, MAX_FILE_MB } from "@/lib/config";
+import { LANGUAGES, MAX_FILE_MB, MAX_PAGES } from "@/lib/config";
 
 // Returns an error message, or undefined if the file is fine.
 // This is only for quick feedback: the server must check the file again.
@@ -119,7 +119,7 @@ export default function UploadForm() {
           PDF file
         </label>
         <p id="file-hint" className="hint">
-          Up to {MAX_FILE_MB} MB.
+          Up to {MAX_FILE_MB} MB and {MAX_PAGES} pages.
         </p>
         <input
           ref={fileInput}

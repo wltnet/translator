@@ -1,7 +1,8 @@
-import { LANGUAGES, MAX_FILE_MB } from "@/lib/config";
+import { LANGUAGES, MAX_FILE_MB, MAX_PAGES } from "@/lib/config";
 import { translatePdf } from "@/lib/gemini";
 import { isCorrectPassword } from "@/lib/password";
 import { markdownToPdf } from "@/lib/pdf";
+import { countPages } from "@/lib/page-count";
 
 // Runs only on the server. Handles POST requests to /api/translate.
 export async function POST(request: Request) {
@@ -36,6 +37,20 @@ export async function POST(request: Request) {
       { status: 415 },
     );
   }
+
+  const pages = await countPages(file);
+if (pages === undefined) {
+  return Response.json(
+    { error: "This PDF can't be read. It may be damaged or locked. Choose another PDF." },
+    { status: 422 },
+  );
+}
+if (pages > MAX_PAGES) {
+  return Response.json(
+    { error: `This PDF has ${pages} pages. Choose one with ${MAX_PAGES} pages or fewer.` },
+    { status: 413 },
+  );
+}
 
     // For now, translate into the first chosen language only.
   const language = LANGUAGES.find(({ code }) => code === languages[0]);
