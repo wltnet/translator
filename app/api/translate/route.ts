@@ -1,6 +1,7 @@
 import { LANGUAGES, MAX_FILE_MB } from "@/lib/config";
 import { translatePdf } from "@/lib/gemini";
 import { isCorrectPassword } from "@/lib/password";
+import { markdownToPdf } from "@/lib/pdf";
 
 // Runs only on the server. Handles POST requests to /api/translate.
 export async function POST(request: Request) {
@@ -44,7 +45,15 @@ export async function POST(request: Request) {
 
   try {
     const markdown = await translatePdf(file, language.name);
-    return Response.json({ language: language.code, markdown });
+    //return Response.json({ language: language.code, markdown });
+    const pdf = await markdownToPdf(markdown, language.code);
+
+    return new Response(new Uint8Array(pdf), {
+      headers: {
+        "Content-Type": "application/pdf",
+        "Cache-Control": "no-store", // Don't keep a copy of the translation.
+      },
+    });
   } catch (error) {
     // Details go to the server terminal, not to the user.
     console.error("Translation failed:", error instanceof Error ? error.message : "unknown error");

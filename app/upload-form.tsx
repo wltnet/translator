@@ -22,7 +22,7 @@ export default function UploadForm() {
   const [passwordError, setPasswordError] = useState<string>();
   const [status, setStatus] = useState("");
   const [isSending, setIsSending] = useState(false);
-  const [results, setResults] = useState<{ language: string; markdown: string }[]>([]);
+    const [results, setResults] = useState<{ name: string; url: string; fileName: string }[]>([]);
 
   // Refs give us the real HTML elements, to read the file and to move focus.
   const fileInput = useRef<HTMLInputElement>(null);
@@ -66,6 +66,7 @@ export default function UploadForm() {
     const failed: string[] = [];
 
     setIsSending(true);
+    results.forEach(({ url }) => URL.revokeObjectURL(url)); // Free the old PDFs' memory.
     setResults([]);
 
     // One request per language, one at a time, so a failure only affects that language.
@@ -81,7 +82,16 @@ export default function UploadForm() {
           headers: { "x-app-password": encodeURIComponent(password) },
           body,
         });
-        const data = await response.json();
+        
+        if (response.ok) {
+          // Keep the PDF in the browser's memory and make a temporary link to it.
+          const url = URL.createObjectURL(await response.blob());
+          const fileName = `${file?.name.replace(/\.pdf$/i, "")}-${code}.pdf`;
+          setResults((old) => [...old, { name, url, fileName }]);
+          continue; // Go to the next language.
+        }
+
+        const data = await response.json(); // Errors still arrive as JSON.
 
         if (response.status === 401) {
           // A wrong password fails for every language, so stop here.
@@ -92,8 +102,7 @@ export default function UploadForm() {
           return;
         }
 
-        if (response.ok) setResults((old) => [...old, data]);
-        else failed.push(`${name}: ${data.error}`);
+        failed.push(`${name}: ${data.error}`);
       } catch {
         failed.push(`${name}: Could not get a reply from the server. Try again.`);
       }
@@ -203,13 +212,10 @@ export default function UploadForm() {
         {status}
       </p>
 
-      {results.map(({ language, markdown }) => (
-        <section key={language}>
-          <h2>{LANGUAGES.find(({ code }) => code === language)?.name}</h2>
-          <div lang={language} style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
-            {markdown}
-          </div>
-        </section>
+      {results.map(({ name, url, fileName }) => (
+        <a key={url} href={url} download={fileName} className="download">
+          Download {name} PDF
+        </a>
       ))}
     </form>
   );
