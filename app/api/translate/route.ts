@@ -3,11 +3,20 @@ import { translatePdf } from "@/lib/gemini";
 import { isCorrectPassword } from "@/lib/password";
 import { markdownToPdf } from "@/lib/pdf";
 import { countPages } from "@/lib/page-count";
+import { isLockedOut, recordFailure } from "@/lib/rate-limit";
 
 // Runs only on the server. Handles POST requests to /api/translate.
 export async function POST(request: Request) {
-  // Check this first, before reading the upload.
+  // Check these first, before reading the upload.
+  if (isLockedOut()) {
+    return Response.json(
+      { error: "Too many wrong passwords. Wait 15 minutes and try again." },
+      { status: 429 },
+    );
+  }
+
   if (!isCorrectPassword(request.headers.get("x-app-password"))) {
+    recordFailure();
     return Response.json(
       { error: "Wrong password. Check it and try again." },
       { status: 401 },

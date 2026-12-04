@@ -93,8 +93,8 @@ export default function UploadForm() {
 
         const data = await response.json(); // Errors still arrive as JSON.
 
-        if (response.status === 401) {
-          // A wrong password fails for every language, so stop here.
+        if (response.status === 401 || response.status === 429) {
+          // A wrong password or a lockout fails for every language, so stop here.
           setStatus("");
           setPasswordError(data.error);
           passwordInput.current?.focus();
